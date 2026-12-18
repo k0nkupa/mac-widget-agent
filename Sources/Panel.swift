@@ -16,14 +16,15 @@ final class Monitor {
     var updated: Date?
     var busy = false
     private var lastTick: Int?
-    private var explicitRun = false
+    private enum Trigger { case automatic, all, individual }
+    private var trigger = Trigger.automatic
 
     func due(at tick: Int) -> Bool {
         requested || (!schedule.paused && bulkRequested) || (schedule.automatic && tick >= (lastTick.map { $0 + interval } ?? 0))
     }
 
     func begin(at tick: Int) -> Runner {
-        explicitRun = requested
+        trigger = requested ? .individual : (bulkRequested ? .all : .automatic)
         requested = false
         bulkRequested = false
         lastTick = tick
@@ -38,7 +39,11 @@ final class Monitor {
     func updatePresentation(_ replacement: Widget) -> Bool {
         guard widget.id == replacement.id, widget.source == replacement.source,
               widget.format == replacement.format, widget.field == replacement.field,
-              widget.layout == replacement.layout, widget.formatting == replacement.formatting
+              widget.layout == replacement.layout,
+              widget.formatting?.labelField == replacement.formatting?.labelField,
+              widget.formatting?.statusField == replacement.formatting?.statusField,
+              widget.formatting?.dateField == replacement.formatting?.dateField,
+              widget.formatting?.separator == replacement.formatting?.separator
         else { return false }
         widget = replacement
         return true
@@ -69,13 +74,10 @@ final class Monitor {
         schedule = value
         schedule.save(widget.id)
         if value.paused { bulkRequested = false }
-        if (previous.automatic && !value.automatic) || (!previous.paused && value.paused) {
-            if !explicitRun {
-                runner.cancel()
-                runner = Runner()
-            }
-        } else if !previous.automatic && value.automatic {
-            lastTick = nil
+        if !previous.automatic && value.automatic { lastTick = nil }
+        if (trigger == .automatic && !value.automatic) || (trigger == .all && value.paused) {
+            runner.cancel()
+            runner = Runner()
         }
     }
 

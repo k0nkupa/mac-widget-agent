@@ -81,6 +81,13 @@ enum Preview {
         case .progress: return [Row(text: "72")]
         case .metric: return [Row(text: "1,284")]
         case .text: return [Row(text: "Sample output"), Row(text: "All systems ready")]
+        case .summary:
+            return [Row(text: "to review", value: "2"), Row(text: "Open", value: "6"),
+                    Row(text: "Failed checks", value: "1", alert: true), Row(text: "Approved", value: "3")]
+        case .table:
+            return [Row(text: "Passed", date: .now, value: "12m 04s", symbol: "checkmark.circle"),
+                    Row(text: "Failed", date: Date.now.addingTimeInterval(-3600), value: "3m 15s",
+                        alert: true, symbol: "xmark.circle.fill")]
         case .status, .list:
             let defaults = ["Succeeded", "InProgress", "Failed"]
             let statuses = widget.formatting?.statusColors?.keys.sorted() ?? []

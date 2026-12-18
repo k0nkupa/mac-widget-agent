@@ -18,6 +18,12 @@ Quit any running copy before launching a new build. All builds under the same us
 
 With the sample widgets, move the clock and choose **Widgets** > **Hide All**. Select the clock again. Check its position and confirm that only the clock updates. Restart the app and verify the same selection. Try **Hide Widgets** and **Show Widgets** to restore just the clock. Choose **Widgets** > **Show All** to bring back both panels. Confirm that the JSON files did not change.
 
+Assign a hidden widget to a new group. Verify it stays unchecked and the other panels keep their positions. Restart and check the group heading. Clear the group name and verify that the empty heading disappears.
+
+## Check resizing
+
+Drag the lower-right corner of a sample panel. Verify the top-left corner stays fixed and dragging the title still moves the panel. Hide and show the panel and restart the app to check persistence. Try **Fit to Content** on a summary with wrapped rows at two widths. Confirm that **Reset Size** clears the local `size.<id>` override and restores the definition size. Draft previews always use the draft dimensions.
+
 ## Configuration
 
 Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget Agent/Widgets/`. Each definition must be a regular, non-symlink JSON file at most 64 KiB. Use the [README example](README.md#add-a-widget) as a starting point.
@@ -31,11 +37,11 @@ Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget A
 | `source.directory` | Optional absolute working directory on local storage. |
 | `format` | `text` for UTF-8 output or `json` for a JSON document. |
 | `field` | String selecting values. See examples below. |
-| `layout` | `metric`, `progress`, `status`, `list`, or `text`. |
+| `layout` | `metric`, `progress`, `status`, `list`, `summary`, `table`, or `text`. |
 | `interval` | Default interval from 1 through 86400 whole seconds. Choose a frequency suitable for the command and any API limits. |
 | `enabled` | Boolean. False hides the panel and stops new runs. |
 | `symbol` | Optional SF Symbol name. |
-| `width`, `height` | Optional integer dimensions in points. Width 220–900, height 130–800. Defaults are 265 by 133, or 265 by 210 for a list. |
+| `width`, `height` | Optional integer dimensions in points. Width 220–900, height 130–800. Defaults are 265 by 133, 265 by 210 for a list, or 374 by 194 for summaries and tables. |
 
 ### Select and display values
 
@@ -111,11 +117,21 @@ Both sections are optional. Existing definitions keep their original data mappin
 
 | Appearance key | Meaning |
 | --- | --- |
-| `background` | `glass` (default), `solid`, or `transparent`. Reduce Transparency uses an opaque fallback. |
-| `scheme` | `dark` (default), `light`, or `system`. |
+| `background` | `glass`, `solid`, or `transparent`. Omit for a neutral surface that is slightly translucent in dark mode. Reduce Transparency uses an opaque fallback. |
+| `scheme` | `dark`, `light`, or `system` (default). |
 | `tint`, `backgroundColor`, `textColor` | Accent, surface, and foreground. Use `#RRGGBB` or red, green, orange, yellow, mint, cyan, blue, purple, pink, white, black, gray. |
 | `opacity` | Surface opacity from 0 to 1. Text stays legible independently. |
 | `cornerRadius`, `fontSize` | Radius from 0 to 80 points and content font size from 9 to 72 points. Increase panel size for larger type. |
+
+For `summary` and `table`, select a JSON array of objects. Each needs nonempty strings for `label` and `value`. A summary uses the first value as its headline and shows the first label beside it. Scroll the rows below for more detail. A table aligns every value on the right. Both layouts support an optional Boolean `alert`, SF Symbol name `symbol`, and ISO 8601 `startTime`. Use `formatting.dateFormat` and `formatting.timeZone` to display dates.
+
+```json
+[
+  {"label": "to review", "value": "2"},
+  {"label": "Open", "value": "6"},
+  {"label": "Failed checks", "value": "1", "alert": true}
+]
+```
 
 For a list or status widget, set `formatting` to read objects after applying the usual `field` selector. Each row may include a label, a status and an ISO 8601 timestamp with a zone. Default keys are `label`, `status` and `startTime`. Override them with `labelField`, `statusField` and `dateField`. Explicitly selected keys must exist. Use exact status strings in `statusColors` to color the dots. Scalar rows can also match colors by their full text.
 

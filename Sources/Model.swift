@@ -13,7 +13,7 @@ struct Source: Codable, Equatable, Sendable {
     }
 }
 
-enum Layout: String, Codable, Sendable { case metric, progress, text, status, list }
+enum Layout: String, Codable, Sendable { case metric, progress, text, status, list, summary, table }
 enum Format: String, Codable, Sendable { case text, json }
 
 struct Widget: Codable, Equatable, Sendable {
@@ -31,7 +31,8 @@ struct Widget: Codable, Equatable, Sendable {
     var formatting: Formatting?
 
     var size: NSSize {
-        NSSize(width: width ?? 265, height: height ?? (layout == .list ? 210 : 133))
+        if layout == .summary || layout == .table { return NSSize(width: width ?? 374, height: height ?? 194) }
+        return NSSize(width: width ?? 265, height: height ?? (layout == .list ? 210 : 133))
     }
 
     static let examples = [
@@ -45,6 +46,7 @@ struct Widget: Codable, Equatable, Sendable {
         guard source.executable.hasPrefix("/"), source.directory?.hasPrefix("/") != false,
               !([source.executable, source.directory ?? ""] + source.arguments).contains(where: { $0.utf8.contains(0) })
         else { return false }
+        if layout == .summary || layout == .table { return format == .json }
         if format == .json || field.isEmpty { return true }
         let parts = field.components(separatedBy: ".")
         return parts.count <= 2 && parts.allSatisfy { (Int($0) ?? -1) >= 0 }
@@ -70,6 +72,16 @@ struct Widget: Codable, Equatable, Sendable {
                 if let next = (value as? [String: Any])?[key] { value = next }
                 else if let array = value as? [Any], let n = Int(key), array.indices.contains(n) { value = array[n] }
                 else { throw Issue.mapping }
+            }
+        }
+        if layout == .summary || layout == .table {
+            guard let objects = value as? [[String: Any]] else { throw Issue.mapping }
+            return try objects.prefix(40).map { object in
+                guard let label = object["label"] as? String, !label.isEmpty,
+                      let value = object["value"] as? String, !value.isEmpty else { throw Issue.mapping }
+                let date = try Formatting.parseDate(object["startTime"])
+                return Row(text: String(label.prefix(512)), date: date, value: String(value.prefix(512)),
+                           alert: object["alert"] as? Bool ?? false, symbol: object["symbol"] as? String)
             }
         }
         let rows = try (value as? [Any] ?? [value]).prefix(40).map { item -> Row in

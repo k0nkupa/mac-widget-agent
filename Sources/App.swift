@@ -16,6 +16,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
     private let widgetsMenu = NSMenu()
     private let visibilityItem = NSMenuItem(title: "Hide Widgets", action: #selector(toggleVisibility), keyEquivalent: "")
     private var widgetMenuEntries: [WidgetMenuEntry]?
+    private var groups = UserDefaults.standard.dictionary(forKey: "widgetGroups") as? [String: String] ?? [:]
     private var hiddenWidgets = Set(UserDefaults.standard.stringArray(forKey: Desktop.hiddenWidgetsKey) ?? [])
     private var visible = true
     private let started = ContinuousClock.now
@@ -95,6 +96,10 @@ final class Desktop: NSObject, NSApplicationDelegate {
         let entries = widgets.map { WidgetMenuEntry(id: $0.id, title: $0.title) }
         guard widgetMenuEntries != entries else { return }
         widgetMenuEntries = entries
+        rebuildWidgetMenu(entries)
+    }
+
+    private func rebuildWidgetMenu(_ entries: [WidgetMenuEntry]) {
         widgetsMenu.removeAllItems()
         if entries.isEmpty {
             widgetsMenu.addItem(withTitle: "No Enabled Widgets", action: nil, keyEquivalent: "")
@@ -102,19 +107,51 @@ final class Desktop: NSObject, NSApplicationDelegate {
         }
         widgetsMenu.addItem(withTitle: "Show All", action: #selector(showAllWidgets), keyEquivalent: "").target = self
         widgetsMenu.addItem(withTitle: "Hide All", action: #selector(hideAllWidgets), keyEquivalent: "").target = self
+        let assignments = NSMenu()
+        widgetsMenu.addItem(withTitle: "Assign Group", action: nil, keyEquivalent: "").submenu = assignments
         widgetsMenu.addItem(.separator())
         let titles = Dictionary(grouping: entries, by: \.title)
         let sorted = entries.sorted {
             let order = $0.title.localizedStandardCompare($1.title)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
-        for entry in sorted {
-            let title = (titles[entry.title]?.count ?? 0) > 1 ? "\(entry.title) (\(entry.id))" : entry.title
-            let item = widgetsMenu.addItem(withTitle: title, action: #selector(toggleWidget(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = entry.id
-            item.state = hiddenWidgets.contains(entry.id) ? .off : .on
+        let sections = Dictionary(grouping: sorted) { groups[$0.id] ?? "" }
+        for name in sections.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+            if sections.count > 1 || !name.isEmpty {
+                widgetsMenu.addItem(.sectionHeader(title: name.isEmpty ? "Ungrouped" : name))
+            }
+            for entry in sections[name] ?? [] {
+                let title = (titles[entry.title]?.count ?? 0) > 1 ? "\(entry.title) (\(entry.id))" : entry.title
+                let assignment = assignments.addItem(withTitle: title, action: #selector(assignGroup(_:)), keyEquivalent: "")
+                assignment.representedObject = entry.id
+                assignment.target = self
+                let item = widgetsMenu.addItem(withTitle: title, action: #selector(toggleWidget(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = entry.id
+                item.state = hiddenWidgets.contains(entry.id) ? .off : .on
+            }
         }
+    }
+
+    @objc private func assignGroup(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        let alert = NSAlert()
+        alert.messageText = sender.title
+        alert.informativeText = "Choose or type a group name. Leave it blank to ungroup this widget."
+        let names = NSComboBox(frame: NSRect(x: 0, y: 0, width: 280, height: 26))
+        names.addItems(withObjectValues: Set(groups.values).sorted())
+        names.placeholderString = "Ungrouped"
+        names.stringValue = groups[id] ?? ""
+        alert.accessoryView = names
+        alert.window.initialFirstResponder = names
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = names.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        groups[id] = name.isEmpty || name.localizedCaseInsensitiveCompare("Ungrouped") == .orderedSame ? nil : name
+        UserDefaults.standard.set(groups, forKey: "widgetGroups")
+        rebuildWidgetMenu(widgetMenuEntries ?? [])
     }
 
     private func setWidgetVisibility(_ show: Bool, for ids: [String]) {
@@ -198,9 +235,8 @@ final class Desktop: NSObject, NSApplicationDelegate {
 
     private func create(_ monitor: Monitor, origin: NSPoint?) {
         let w = monitor.widget
-        let size = w.size
-        let panel = DesktopPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                                 backing: .buffered, defer: false)
+        let panel = DesktopPanel(widget: w)
+        let size = panel.frame.size
         panel.title = w.title
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -210,10 +246,17 @@ final class Desktop: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in
+        let host = NSHostingView(rootView: Card(monitor: monitor, resize: { [weak panel] action in
+            switch action {
+            case .fit: panel?.fit(monitor)
+            case .reset: panel?.resetSize()
+            }
+        }, refresh: { [weak self] in
             monitor.requested = true
             self?.reload()
-        })
+        }))
+        host.sizingOptions = []
+        panel.contentView = host
         position(panel, avoiding: panels.values.map { $0.0.frame })
         let key = "Widget-" + w.id
         let preferred = origin ?? savedAnchor(key)

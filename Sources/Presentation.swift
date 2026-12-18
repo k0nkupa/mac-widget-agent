@@ -47,6 +47,9 @@ struct Row: Sendable {
     let text: String
     var status: String?
     var date: Date?
+    var value: String = ""
+    var alert = false
+    var symbol: String?
 }
 
 struct Formatting: Codable, Equatable, Sendable {
@@ -97,6 +100,13 @@ struct Formatting: Codable, Equatable, Sendable {
         let timestamp = value(dateField, defaultKey: "startTime")
         guard (labelField == nil || label != nil), (statusField == nil || status != nil),
               (dateField == nil || timestamp != nil) else { throw Issue.mapping }
+        let date = try Self.parseDate(timestamp)
+        let text = [label, status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        guard !text.isEmpty || date != nil else { throw Issue.mapping }
+        return Row(text: String(text.prefix(512)), status: status, date: date)
+    }
+
+    static func parseDate(_ timestamp: Any?) throws -> Date? {
         var date: Date?
         if let timestamp {
             guard let raw = timestamp as? String,
@@ -113,8 +123,6 @@ struct Formatting: Codable, Equatable, Sendable {
             date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
             guard date != nil else { throw Issue.mapping }
         }
-        let text = [label, status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        guard !text.isEmpty || date != nil else { throw Issue.mapping }
-        return Row(text: String(text.prefix(512)), status: status, date: date)
+        return date
     }
 }

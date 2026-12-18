@@ -17,6 +17,14 @@ Unzip **Mac Widget Agent.zip**, drag the app into Applications, and open it. The
 
 Look for the four-square icon in the menu bar. Use it to open the widgets folder, refresh, hide, arrange, or quit. Drag a panel by its title. Normal windows sit above the panels.
 
+## Resize a widget
+
+Hover over a panel and drag its bottom-right arrow to change its width or height. The top-left corner stays in place.
+
+Right-click and choose **Fit to Content** to adjust the height once for the current rows at the current width. Long results still scroll if they exceed the available space. **Reset Size** restores the dimensions in the widget definition.
+
+The app remembers the size by widget ID across restarts without editing the JSON file.
+
 ## Choose which widgets appear
 
 Open **Widgets** from the menu bar. Click a title to show or hide that widget. To keep just two, choose **Hide All**, then check the two you want. **Show All** selects every enabled widget.
@@ -26,6 +34,8 @@ The app remembers your selection by widget ID across restarts. Unchecked widgets
 Unchecking a widget clears its last result. If the widget is paused or set to **Manual Only**, choose **Refresh Now** after showing it again.
 
 Use **Hide Widgets** to clear the desktop temporarily. **Show Widgets** brings back your selection. Refreshes continue during this temporary hide.
+
+To organise the menu, choose **Widgets** > **Assign Group** and pick a widget, even one that's hidden. Select an existing group or type a new name and click **Save**. Clear the name to ungroup it. Groups only add menu headings. They leave visibility, refreshes and panel positions unchanged.
 
 ## Control refreshes
 

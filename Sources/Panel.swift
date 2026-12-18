@@ -117,7 +117,8 @@ struct Card: View {
     }
 
     private func marker(_ row: Row) -> Color {
-        Appearance.color(widget.formatting?.statusColors?[row.status ?? row.text]) ?? tint
+        guard let status = row.status else { return tint }
+        return Appearance.color(widget.formatting?.statusColors?[status]) ?? tint
     }
 
     @ViewBuilder private func timestamp(_ date: Date, _ formatting: Formatting) -> some View {

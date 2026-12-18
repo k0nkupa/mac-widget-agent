@@ -86,8 +86,8 @@ struct Widget: Codable, Equatable, Sendable {
                 return Row(text: layout == .progress ? s : String(s.prefix(512)), status: s)
             }
             if let n = item as? NSNumber {
-                if CFGetTypeID(n) == CFBooleanGetTypeID() { return Row(text: n.boolValue ? "true" : "false") }
-                return Row(text: n.stringValue)
+                let value = CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "true" : "false") : n.stringValue
+                return Row(text: value, status: value)
             }
             throw Issue.mapping
         }
@@ -168,8 +168,9 @@ struct Definitions: Sendable {
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 65536,
-              let data = try file.read(upToCount: 65537), data.count <= 65536 else { throw Issue.large }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 65536 else { throw Issue.large }
+        let data = try file.read(upToCount: 65537) ?? Data()
+        guard data.count <= 65536 else { throw Issue.large }
         return data
     }
 }

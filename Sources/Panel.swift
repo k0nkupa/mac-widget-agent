@@ -7,6 +7,7 @@ final class Monitor {
     private(set) var runner = Runner()
     private(set) var schedule = RefreshSchedule()
     var requested = false
+    var bulkRequested = false
     private var retired = false
     var interval: Int { schedule.seconds ?? widget.interval }
     var rows: [Row] = []
@@ -18,12 +19,13 @@ final class Monitor {
     private var explicitRun = false
 
     func due(at tick: Int) -> Bool {
-        requested || (schedule.automatic && tick >= (lastTick.map { $0 + interval } ?? 0))
+        requested || (!schedule.paused && bulkRequested) || (schedule.automatic && tick >= (lastTick.map { $0 + interval } ?? 0))
     }
 
     func begin(at tick: Int) -> Runner {
         explicitRun = requested
         requested = false
+        bulkRequested = false
         lastTick = tick
         return runner
     }
@@ -31,6 +33,16 @@ final class Monitor {
     init(_ widget: Widget, schedule: RefreshSchedule = RefreshSchedule()) {
         self.widget = widget
         self.schedule = schedule
+    }
+
+    func preserveResult(from prior: Monitor) {
+        guard widget.source == prior.widget.source, widget.format == prior.widget.format,
+              widget.field == prior.widget.field, widget.layout == prior.widget.layout,
+              widget.formatting == prior.widget.formatting else { return }
+        rows = prior.rows
+        updated = prior.updated
+        lastOutput = prior.lastOutput
+        issue = prior.issue
     }
 
     func retire() {
@@ -54,13 +66,16 @@ final class Monitor {
 
     private func apply(_ value: RefreshSchedule) {
         guard !retired, schedule != value else { return }
-        let wasAutomatic = schedule.automatic
+        let previous = schedule
         schedule = value
         schedule.save(widget.id)
-        if wasAutomatic && !value.automatic && !explicitRun {
-            runner.cancel()
-            runner = Runner()
-        } else if !wasAutomatic && value.automatic {
+        if value.paused { bulkRequested = false }
+        if (previous.automatic && !value.automatic) || (!previous.paused && value.paused) {
+            if !explicitRun {
+                runner.cancel()
+                runner = Runner()
+            }
+        } else if !previous.automatic && value.automatic {
             lastTick = nil
         }
     }

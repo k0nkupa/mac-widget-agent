@@ -92,7 +92,9 @@ struct Formatting: Codable, Equatable, Sendable {
               (dateField == nil || timestamp != nil) else { throw Issue.mapping }
         var date: Date?
         if let timestamp {
-            guard let raw = timestamp as? String else { throw Issue.mapping }
+            guard let raw = timestamp as? String,
+                  raw.wholeMatch(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})/) != nil
+            else { throw Issue.mapping }
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)

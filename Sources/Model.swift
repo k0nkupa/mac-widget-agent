@@ -73,14 +73,18 @@ struct Widget: Codable, Equatable, Sendable {
             }
         }
         let rows = try (value as? [Any] ?? [value]).prefix(40).map { item -> Row in
-            if let object = item as? [String: Any], let formatting, layout == .list || layout == .status {
-                return try formatting.row(object)
+            if let formatting, layout == .list || layout == .status {
+                if let separator = formatting.separator {
+                    guard let string = item as? String else { throw Issue.mapping }
+                    return try formatting.separated(string, by: separator)
+                }
+                if let object = item as? [String: Any] { return try formatting.row(object) }
+                guard formatting.labelField == nil, formatting.statusField == nil,
+                      formatting.dateField == nil else { throw Issue.mapping }
             }
-            if let s = item as? String, let formatting, let separator = formatting.separator,
-               layout == .list || layout == .status {
-                return try formatting.separated(s, by: separator)
+            if let s = item as? String {
+                return Row(text: layout == .progress ? s : String(s.prefix(512)), status: s)
             }
-            if let s = item as? String { return Row(text: layout == .progress ? s : String(s.prefix(512))) }
             if let n = item as? NSNumber {
                 if CFGetTypeID(n) == CFBooleanGetTypeID() { return Row(text: n.boolValue ? "true" : "false") }
                 return Row(text: n.stringValue)

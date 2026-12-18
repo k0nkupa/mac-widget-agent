@@ -13,3 +13,5 @@
 | Refresh interval | The requested time in seconds between runs. Sleep or a command still running can delay a refresh. |
 | Stale | The displayed result came from an earlier successful run. The latest refresh failed. |
 | Ad hoc signature | A local code signature created without a developer certificate. It does not provide notarization. |
+| Draft | A widget definition stored outside the live folder for preview. |
+| Snapshot | One command result used to render a draft without running the command again. |

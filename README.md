@@ -49,3 +49,17 @@ You can also ask a local coding assistant to create the file. For example, “Sh
 - [Project context](context.md) explains the design and its limits.
 - [Glossary](glossary.md) defines the terms used in configuration.
 - [Agent instructions](AGENTS.md) describe safe local editing and contribution practices.
+
+## Preview a draft before applying it
+
+Keep the draft outside the Widgets folder. Right-click a running panel and choose **Preview with Draft…** for a temporary window or **Export Draft PNG…** for an image you can share in chat. Select a draft definition. Both actions reuse the last successful output from the panel you clicked. The data stays in memory unless you explicitly save the rendered image.
+
+From a terminal, use the installed executable to preview a draft with built-in example values or a file of sample output.
+
+```sh
+widgets="/Applications/Mac Widget Agent.app/Contents/MacOS/Widgets"
+"$widgets" preview draft.json --output preview.png
+"$widgets" preview draft.json --data sample.json --desktop
+```
+
+Previewing never runs the draft command or changes live definitions. Close the preview with its red button. To apply a design, review the command and save the definition in the Widgets folder with the correct filename. See [appearance and formatting](developer-guide.md#appearance-and-formatting) for a complete example.

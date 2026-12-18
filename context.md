@@ -16,3 +16,7 @@ AppKit panels allow free placement and app-controlled timing. They do not appear
 A widget is a recurring instruction to run a program. Anyone who can change its definition can change what runs. Use trusted local files and commands with only the permissions they need. A timeout limits a run but cannot undo its effects.
 
 The app hides panels if it cannot read their definitions. It checks the folder again automatically. This stops new runs from old definitions while access is unavailable. See the [developer guide](developer-guide.md) for troubleshooting.
+
+## Drafts
+
+The preview command branches before the desktop scheduler starts. It creates a read-only view of sample values or supplied data. The running app can also map a draft over an in-memory snapshot of one panel's last successful output. Both paths share the live card renderer. A preview never registers a frame autosave name or installs the draft.

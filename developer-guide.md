@@ -2,7 +2,7 @@
 
 ## Local build
 
-Run `./build.sh` from a checkout on an Apple silicon Mac with Xcode 26 or later. The script compiles the four Swift files in Swift 6 mode, assembles a temporary app bundle, signs and verifies it locally, and writes `dist/Mac Widget Agent.zip`. No package download is required.
+Run `./build.sh` from a checkout on an Apple silicon Mac with Xcode 26 or later. The script compiles the Swift files in Swift 6 mode, assembles a temporary app bundle, signs and verifies it locally, and writes `dist/Mac Widget Agent.zip`. No package download is required.
 
 To inspect the result without launching it, run
 
@@ -36,7 +36,7 @@ Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget A
 ### Select and display values
 
 - For text, `"1.4"` selects the fifth whitespace-separated item on the second nonempty line. Both indexes start at zero. The disk example uses this to read the percentage from `/bin/df -k /System/Volumes/Data`.
-- For JSON, `"items.0.name"` reads the first item's name. Select a scalar or an array of scalars. Objects and null values cannot be rendered directly.
+- For JSON, `"items.0.name"` reads the first item's name. Select a scalar or an array of scalars. For object rows in a list or status widget, configure formatting below. Null values cannot be rendered directly.
 - For either format, `""` selects the whole result. List and text show up to 40 rows and 512 characters per row. Metric and status use the first value. Progress takes a number from 0 through 100 with an optional trailing percent sign and displays a rounded integer.
 
 ## Source map
@@ -57,3 +57,71 @@ Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget A
 If a panel disappears, check the menu for a filename or folder error. Confirm the ID, extension, file size, and permissions. A Finder launch does not load your shell profile. Test the exact executable and arguments without aliases, prompts, or shell expansion.
 
 The runner discards stderr and limits stdout to 64 KiB. It checks a five-second budget while reading output. A blocked system launch can delay timeout reporting and quitting. Avoid network-mounted programs and working directories. Keep private command output out of bug reports.
+
+## Appearance and formatting
+
+Save the following as `draft.json` **outside** the live folder. The example uses a fixed sample from the system printf command so it can also run locally if you choose to install it.
+
+```json
+{
+  "id": "runs",
+  "title": "Deployment history",
+  "symbol": "arrow.triangle.branch",
+  "source": {
+    "executable": "/usr/bin/printf",
+    "arguments": ["%s", "[{\"state\":\"Succeeded\",\"started\":\"2026-01-02T14:30:00Z\"}]"]
+  },
+  "format": "json",
+  "field": "",
+  "layout": "list",
+  "interval": 60,
+  "enabled": true,
+  "width": 350,
+  "height": 175,
+  "appearance": {
+    "background": "glass",
+    "scheme": "dark",
+    "tint": "#74C7FF",
+    "backgroundColor": "#152E5B",
+    "opacity": 0.94,
+    "cornerRadius": 24,
+    "fontSize": 14
+  },
+  "formatting": {
+    "statusField": "state",
+    "dateField": "started",
+    "dateFormat": "dd MMM, h:mm a",
+    "timeZone": "UTC",
+    "statusColors": {"Succeeded": "mint", "Failed": "red", "In progress": "orange"}
+  }
+}
+```
+
+Both sections are optional. Existing definitions keep their original data mapping. Appearance options apply independently to each widget.
+
+| Appearance key | Meaning |
+| --- | --- |
+| `background` | `glass` (default), `solid`, or `transparent`. Reduce Transparency uses an opaque fallback. |
+| `scheme` | `dark` (default), `light`, or `system`. |
+| `tint`, `backgroundColor`, `textColor` | Accent, surface, and foreground. Use `#RRGGBB` or red, green, orange, yellow, mint, cyan, blue, purple, pink, white, black, gray. |
+| `opacity` | Surface opacity from 0 to 1. Text stays legible independently. |
+| `cornerRadius`, `fontSize` | Radius from 0 to 80 points and content font size from 9 to 72 points. Increase panel size for larger type. |
+
+For a list or status widget, set `formatting` to read objects after applying the usual `field` selector. Each row may include a label, a status and an ISO 8601 timestamp with a zone. Default keys are `label`, `status` and `startTime`. Override them with `labelField`, `statusField` and `dateField`. Explicitly selected keys must exist. Use exact status strings in `statusColors` to color the dots. Scalar rows can also match colors by their full text.
+
+For prejoined strings like `Succeeded · 2026-01-02T14:30:00Z`, set `"separator": "·"` instead of field names. The final separator splits the status from the timestamp. This works with text lines and JSON string arrays.
+
+Use a DateFormatter pattern for `dateFormat` (default `dd MMM, h:mm a`) and a time zone identifier for `timeZone` (default local). Choose `"dateFormat": "relative"` for elapsed time. Relative labels update every minute in live panels. Preview data is static.
+
+### Check a preview
+
+Use the CLI examples in the README. Without `--data`, built-in sample values demonstrate the layout without testing field selectors. For a mapping check, save the following as `sample.json` and pass `--data sample.json` with either mode.
+
+```json
+[
+  {"state":"Succeeded","started":"2026-01-02T14:30:00Z"},
+  {"state":"Failed","started":"2026-01-02T13:15:00Z"}
+]
+```
+
+Expect mint and red dots beside the two rows with UTC times of 2:30 PM and 1:15 PM. The CLI requires a fresh PNG filename. Input files must be regular files up to 64 KiB. No commands or refresh timers run in the preview process. A PNG shows the widget alone. Glass can look different against a real wallpaper. Inspect images for private information before sharing.

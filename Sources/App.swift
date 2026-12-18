@@ -135,7 +135,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
 
     private func create(_ w: Widget, origin: NSPoint?) {
         let monitor = Monitor(w)
-        let size = NSSize(width: w.width ?? 265, height: w.height ?? (w.layout == .list ? 210 : 133))
+        let size = w.size
         let panel = DesktopPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
         panel.title = w.title
@@ -186,6 +186,10 @@ final class Desktop: NSObject, NSApplicationDelegate {
 enum App {
     @MainActor static func main() {
         let app = NSApplication.shared
+        if CommandLine.arguments.dropFirst().first == "preview" {
+            Preview.run(Array(CommandLine.arguments.dropFirst(2)))
+            return
+        }
         let desktop = Desktop()
         app.delegate = desktop
         app.setActivationPolicy(.accessory)

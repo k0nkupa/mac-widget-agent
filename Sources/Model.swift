@@ -27,6 +27,12 @@ struct Widget: Codable, Equatable, Sendable {
     var width: Int?
     var height: Int?
     var symbol: String?
+    var appearance: Appearance?
+    var formatting: Formatting?
+
+    var size: NSSize {
+        NSSize(width: width ?? 265, height: height ?? (layout == .list ? 210 : 133))
+    }
 
     static let examples = [
         Widget(id: "clock", title: "Local time", source: Source(executable: "/bin/date", arguments: ["+%H:%M:%S"]), layout: .metric, format: .text,
@@ -44,7 +50,7 @@ struct Widget: Codable, Equatable, Sendable {
         return parts.count <= 2 && parts.allSatisfy { (Int($0) ?? -1) >= 0 }
     }
 
-    func map(_ data: Data) throws -> [String] {
+    func map(_ data: Data) throws -> [Row] {
         let parts = field.isEmpty ? [] : field.components(separatedBy: ".")
         var value: Any
         switch format {
@@ -66,21 +72,28 @@ struct Widget: Codable, Equatable, Sendable {
                 else { throw Issue.mapping }
             }
         }
-        let rows = try (value as? [Any] ?? [value]).prefix(40).map { item -> String in
-            if let s = item as? String { return layout == .progress ? s : String(s.prefix(512)) }
+        let rows = try (value as? [Any] ?? [value]).prefix(40).map { item -> Row in
+            if let object = item as? [String: Any], let formatting, layout == .list || layout == .status {
+                return try formatting.row(object)
+            }
+            if let s = item as? String, let formatting, let separator = formatting.separator,
+               layout == .list || layout == .status {
+                return try formatting.separated(s, by: separator)
+            }
+            if let s = item as? String { return Row(text: layout == .progress ? s : String(s.prefix(512))) }
             if let n = item as? NSNumber {
-                if CFGetTypeID(n) == CFBooleanGetTypeID() { return n.boolValue ? "true" : "false" }
-                return n.stringValue
+                if CFGetTypeID(n) == CFBooleanGetTypeID() { return Row(text: n.boolValue ? "true" : "false") }
+                return Row(text: n.stringValue)
             }
             throw Issue.mapping
         }
         if layout == .list || layout == .text { return rows }
-        guard let first = rows.first, !first.isEmpty else { throw Issue.mapping }
+        guard let first = rows.first?.text, !first.isEmpty || rows.first?.date != nil else { throw Issue.mapping }
         if layout == .progress {
             let number = first.hasSuffix("%") ? String(first.dropLast()) : first
             guard let percent = Double(number),
                   (0...100).contains(percent) else { throw Issue.mapping }
-            return [String(format: "%.0f", percent)]
+            return [Row(text: String(format: "%.0f", percent))]
         }
         return rows
     }
@@ -126,10 +139,7 @@ struct Definitions: Sendable {
         var result = Definitions()
         var invalid: [String] = []
         for file in files.sorted(by: { $0.path < $1.path }) where file.pathExtension == "json" {
-            guard let w = try? readWidget(file), w.hasValidInput,
-                  w.id.range(of: "^[a-z0-9_-]{1,64}$", options: .regularExpression) != nil,
-                  w.id + ".json" == file.lastPathComponent, (1...86400).contains(w.interval),
-                  (220...900).contains(w.width ?? 265), (130...800).contains(w.height ?? 133) else {
+            guard let w = try? readWidget(file), w.id + ".json" == file.lastPathComponent else {
                 invalid.append(file.lastPathComponent)
                 continue
             }
@@ -139,7 +149,16 @@ struct Definitions: Sendable {
         return result
     }
 
-    private static func readWidget(_ url: URL) throws -> Widget {
+    static func readWidget(_ url: URL) throws -> Widget {
+        let w = try JSONDecoder().decode(Widget.self, from: readFile(url))
+        guard w.hasValidInput, w.appearance?.valid != false, w.formatting?.valid != false,
+              w.id.range(of: "^[a-z0-9_-]{1,64}$", options: .regularExpression) != nil,
+              (1...86400).contains(w.interval), (220...900).contains(w.size.width),
+              (130...800).contains(w.size.height) else { throw Issue.mapping }
+        return w
+    }
+
+    static func readFile(_ url: URL) throws -> Data {
         let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw Issue.missing }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -147,6 +166,6 @@ struct Definitions: Sendable {
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 65536,
               let data = try file.read(upToCount: 65537), data.count <= 65536 else { throw Issue.large }
-        return try JSONDecoder().decode(Widget.self, from: data)
+        return data
     }
 }

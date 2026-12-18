@@ -5,7 +5,8 @@ import AppKit
 final class Monitor {
     let widget: Widget
     let runner = Runner()
-    var rows: [String] = []
+    var rows: [Row] = []
+    var lastOutput: Data?
     var issue: Issue?
     var updated: Date?
     var busy = false
@@ -18,12 +19,16 @@ final class Monitor {
         busy = true
         defer { busy = false }
         do {
-            let result: [String] = try await withCheckedThrowingContinuation { continuation in
+            let result: ([Row], Data) = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async { [widget, runner] in
-                    continuation.resume(with: Result { try widget.map(runner.run(widget.source)) })
+                    continuation.resume(with: Result {
+                        let data = try runner.run(widget.source)
+                        return (try widget.map(data), data)
+                    })
                 }
             }
-            rows = result
+            rows = result.0
+            lastOutput = result.1
             updated = .now
             issue = nil
         } catch {
@@ -34,12 +39,16 @@ final class Monitor {
 
 struct Card: View {
     let monitor: Monitor
-    let refresh: () -> Void
+    let refresh: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @State private var hovering = false
     private var widget: Widget { monitor.widget }
-    private var tint: Color { widget.layout == .progress ? .mint : .cyan }
-    private var first: String { monitor.rows.first ?? "—" }
+    private var style: Appearance { widget.appearance ?? Appearance() }
+    private var tint: Color { Appearance.color(style.tint) ?? (widget.layout == .progress ? .mint : .cyan) }
+    private var dark: Bool { style.scheme == .system ? scheme == .dark : style.scheme != .light }
+    private var ink: Color { Appearance.color(style.textColor) ?? .primary }
+    private var first: String { monitor.rows.first?.text ?? "—" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: monitor.issue == nil ? 8 : 3) {
@@ -47,12 +56,12 @@ struct Card: View {
                 Image(systemName: widget.symbol ?? "chart.bar.fill").foregroundStyle(tint)
                 Text(widget.title).font(.headline).lineLimit(1)
                 Spacer()
-                if hovering {
+                if hovering, let refresh {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         refresh()
                     }.labelStyle(.iconOnly).buttonStyle(.glass).disabled(monitor.busy).help("Refresh now")
                 } else if let updated = monitor.updated, widget.interval > 2 {
-                    Text(updated, style: .time).font(.caption).foregroundStyle(.secondary)
+                    Text(updated.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                 }
             }.frame(height: 26)
             if !monitor.rows.isEmpty {
@@ -69,27 +78,74 @@ struct Card: View {
         }
         .padding(.horizontal, 19).padding(.vertical, 13)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-            if opaque { shape.fill(Color(white: 0.12)) }
-            else { shape.fill(.ultraThickMaterial) }
-            shape.fill(LinearGradient(colors: [tint.opacity(0.17), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-            shape.strokeBorder(.white.opacity(0.16), lineWidth: 1)
-        }
-        .preferredColorScheme(.dark)
+        .foregroundStyle(ink)
+        .background { surface }
+        .environment(\.colorScheme, dark ? .dark : .light)
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Refresh now") { refresh() }
-            Button("Show definition in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([Config.folder.appending(path: widget.id + ".json")])
+            if let refresh {
+                Button("Refresh now") { refresh() }
+                Button("Preview with Draft…") {
+                    if let data = monitor.lastOutput { Preview.chooseDraft(data, updated: monitor.updated) }
+                }.disabled(monitor.lastOutput == nil)
+                Button("Export Draft PNG…") {
+                    if let data = monitor.lastOutput { Preview.chooseDraft(data, updated: monitor.updated, export: true) }
+                }.disabled(monitor.lastOutput == nil)
+                Button("Show definition in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Config.folder.appending(path: widget.id + ".json")])
+                }
             }
         }
+    }
+
+    @ViewBuilder private var surface: some View {
+        let shape = RoundedRectangle(cornerRadius: style.cornerRadius ?? 24, style: .continuous)
+        let base = Appearance.color(style.backgroundColor) ?? Color(white: dark ? 0.12 : 0.96)
+        if opaque {
+            shape.fill(base)
+        } else if style.background != .transparent {
+            ZStack {
+                if style.background == .solid { shape.fill(base) }
+                else {
+                    shape.fill(.ultraThickMaterial)
+                    if style.backgroundColor != nil { shape.fill(base.opacity(0.55)) }
+                    shape.fill(LinearGradient(colors: [tint.opacity(0.17), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                shape.strokeBorder(.white.opacity(0.16), lineWidth: 1)
+            }.opacity(style.opacity ?? 1)
+        }
+    }
+
+    private func marker(_ row: Row) -> Color {
+        Appearance.color(widget.formatting?.statusColors?[row.status ?? row.text]) ?? tint
+    }
+
+    @ViewBuilder private func timestamp(_ date: Date, _ formatting: Formatting) -> some View {
+        if formatting.dateFormat == "relative", refresh != nil {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text(formatting.dateString(date, now: context.date))
+            }
+        } else {
+            Text(formatting.dateString(date, now: .now))
+        }
+    }
+
+    private func line(_ row: Row) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(marker(row)).frame(width: 7, height: 7)
+            if !row.text.isEmpty { Text(row.text).fixedSize(horizontal: false, vertical: true) }
+            if let date = row.date, let formatting = widget.formatting {
+                Spacer(minLength: 2)
+                timestamp(date, formatting).foregroundStyle(ink.opacity(0.8)).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+            }
+        }.font(style.fontSize.map { .system(size: $0) } ?? (widget.layout == .status ? .title3 : .body))
     }
 
     @ViewBuilder private var content: some View {
         switch widget.layout {
         case .metric:
-            Text(first).font(.system(size: 46, weight: .medium, design: .rounded))
+            Text(first).font(.system(size: style.fontSize ?? 46, weight: .medium, design: .rounded))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
         case .progress:
             HStack(spacing: 15) {
@@ -98,13 +154,13 @@ struct Card: View {
                     Circle().trim(from: 0, to: (Double(first) ?? 0) / 100)
                         .stroke(tint, style: StrokeStyle(lineWidth: 6, lineCap: .round)).rotationEffect(.degrees(-90))
                 }.padding(4).frame(width: monitor.issue == nil ? 57 : 40, height: monitor.issue == nil ? 57 : 40).accessibilityHidden(true)
-                Text(first + "%").font(.system(size: 36, weight: .medium, design: .rounded)).monospacedDigit()
+                Text(first + "%").font(.system(size: style.fontSize ?? 36, weight: .medium, design: .rounded)).monospacedDigit()
             }
         case .status:
-            Label(first, systemImage: "circle.fill").font(.title3).lineLimit(2)
+            if let row = monitor.rows.first { line(row).lineLimit(2) }
         case .text:
             ScrollView {
-                Text(monitor.rows.joined(separator: "\n")).font(.body.monospaced())
+                Text(monitor.rows.map(\.text).joined(separator: "\n")).font((style.fontSize.map { Font.system(size: $0) } ?? .body).monospaced())
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -112,10 +168,7 @@ struct Card: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(monitor.rows.enumerated()), id: \.offset) { _, row in
-                        HStack {
-                            Circle().fill(tint).frame(width: 5, height: 5)
-                            Text(row).fixedSize(horizontal: false, vertical: true)
-                        }
+                        line(row)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }

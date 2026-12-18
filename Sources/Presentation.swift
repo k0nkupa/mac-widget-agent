@@ -59,7 +59,9 @@ struct Formatting: Codable, Equatable, Sendable {
     var statusColors: [String: String]?
 
     var valid: Bool {
-        if let separator, separator.isEmpty || labelField != nil || dateField != nil || statusField != nil { return false }
+        let keys = [labelField, statusField, dateField].compactMap { $0 }
+        guard Set(keys).count == keys.count, !keys.contains("") else { return false }
+        if let separator, separator.isEmpty || !keys.isEmpty { return false }
         if let timeZone, TimeZone(identifier: timeZone) == nil { return false }
         if let dateFormat, !(1...96).contains(dateFormat.count) { return false }
         return statusColors?.values.allSatisfy { Appearance.color($0) != nil } ?? true
@@ -85,16 +87,27 @@ struct Formatting: Codable, Equatable, Sendable {
     }
 
     func row(_ object: [String: Any]) throws -> Row {
-        let status = object[statusField ?? "status"] as? String
-        let label = object[labelField ?? "label"] as? String
-        let timestamp = object[dateField ?? "startTime"]
+        func value(_ explicit: String?, defaultKey: String) -> Any? {
+            if let explicit { return object[explicit] }
+            if [labelField, statusField, dateField].contains(defaultKey) { return nil }
+            return object[defaultKey]
+        }
+        let status = value(statusField, defaultKey: "status") as? String
+        let label = value(labelField, defaultKey: "label") as? String
+        let timestamp = value(dateField, defaultKey: "startTime")
         guard (labelField == nil || label != nil), (statusField == nil || status != nil),
               (dateField == nil || timestamp != nil) else { throw Issue.mapping }
         var date: Date?
         if let timestamp {
             guard let raw = timestamp as? String,
-                  raw.wholeMatch(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})/) != nil
+                  let match = raw.wholeMatch(of: /([0-9]{4}-[0-9]{2}-[0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])/)
             else { throw Issue.mapping }
+            let calendarDate = DateFormatter()
+            calendarDate.locale = Locale(identifier: "en_US_POSIX")
+            calendarDate.timeZone = TimeZone.gmt
+            calendarDate.dateFormat = "yyyy-MM-dd"
+            calendarDate.isLenient = false
+            guard calendarDate.date(from: String(match.1)) != nil else { throw Issue.mapping }
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)

@@ -14,7 +14,19 @@ final class Monitor {
     var issue: Issue?
     var updated: Date?
     var busy = false
-    var nextTick = 0
+    private var lastTick: Int?
+    private var explicitRun = false
+
+    func due(at tick: Int) -> Bool {
+        requested || (schedule.automatic && tick >= (lastTick.map { $0 + interval } ?? 0))
+    }
+
+    func begin(at tick: Int) -> Runner {
+        explicitRun = requested
+        requested = false
+        lastTick = tick
+        return runner
+    }
 
     init(_ widget: Widget, schedule: RefreshSchedule = RefreshSchedule()) {
         self.widget = widget
@@ -43,17 +55,13 @@ final class Monitor {
     private func apply(_ value: RefreshSchedule) {
         guard !retired, schedule != value else { return }
         let wasAutomatic = schedule.automatic
-        let previous = interval
         schedule = value
         schedule.save(widget.id)
-        if !value.automatic {
-            requested = false
+        if wasAutomatic && !value.automatic && !explicitRun {
             runner.cancel()
             runner = Runner()
-        } else if wasAutomatic {
-            nextTick = nextTick - previous + interval
-        } else {
-            nextTick = 0
+        } else if !wasAutomatic && value.automatic {
+            lastTick = nil
         }
     }
 

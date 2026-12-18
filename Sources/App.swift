@@ -60,8 +60,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
                     let origin = remove(w.id)
                     create(w, origin: origin)
                 }
-                if let monitor = panels[w.id]?.1,
-                   monitor.requested || (monitor.schedule.automatic && monitor.nextTick <= tick) {
+                if let monitor = panels[w.id]?.1, monitor.due(at: tick) {
                     refresh(monitor, tick: tick)
                 }
             }
@@ -80,9 +79,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
     private func refresh(_ monitor: Monitor, tick: Int) {
         let id = monitor.widget.id
         guard pending.insert(id).inserted else { return }
-        monitor.requested = false
-        monitor.nextTick = tick + monitor.interval
-        let runner = monitor.runner
+        let runner = monitor.begin(at: tick)
         Task {
             await monitor.refresh(using: runner)
             pending.remove(id)

@@ -124,6 +124,15 @@ final class Desktop: NSObject, NSApplicationDelegate {
         window.setFrameTopLeftPoint(NSPoint(x: left, y: frame.maxY - offset * 44))
     }
 
+    private func savedAnchor(_ key: String) -> NSPoint? {
+        // AppKit can remap a secondary display's saved frame onto the main display.
+        guard let frame = UserDefaults.standard.string(forKey: "NSWindow Frame " + key) else { return nil }
+        let parts = frame.split(separator: " ")
+        guard parts.count == 8, let x = Double(parts[0]), let y = Double(parts[1]),
+              let height = Double(parts[3]), x.isFinite, (y + height).isFinite else { return nil }
+        return NSPoint(x: x, y: y + height)
+    }
+
     private func create(_ w: Widget, origin: NSPoint?) {
         let monitor = Monitor(w)
         let size = NSSize(width: w.width ?? 265, height: w.height ?? (w.layout == .list ? 210 : 133))
@@ -141,9 +150,9 @@ final class Desktop: NSObject, NSApplicationDelegate {
         panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in self?.requested.insert(w.id); self?.reload() })
         position(panel, avoiding: panels.values.map { $0.0.frame })
         let key = "Widget-" + w.id
+        let preferred = origin ?? savedAnchor(key)
         if !panel.setFrameAutosaveName(key) { _ = panel.setFrameUsingName(key) }
-        if let origin { panel.setFrameTopLeftPoint(origin) }
-        let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        let anchor = preferred ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
         panel.setContentSize(size)
         panel.setFrameTopLeftPoint(anchor)
         let heading = NSRect(x: panel.frame.minX, y: panel.frame.maxY - 40, width: size.width, height: 40)

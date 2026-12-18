@@ -1,0 +1,15 @@
+.DS_Store
+.check/
+dist/
+.build/
+DerivedData/
+xcuserdata/
+.env
+.env.*
+Widgets/
+*.json
+*.log
+*.zip
+*.app/
+*.pem
+*.key

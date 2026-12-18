@@ -1,0 +1,183 @@
+import SwiftUI
+import AppKit
+
+@MainActor
+final class Desktop: NSObject, NSApplicationDelegate {
+    private var status: NSStatusItem!
+    private var panels: [String: (DesktopPanel, Monitor)] = [:]
+    private var timer: Timer?
+    private var menuError = NSMenuItem()
+    private var visible = true
+    private let started = ContinuousClock.now
+    private var scanning = false
+    private var requested = Set<String>()
+    private var quitting = false
+    private var pending: Set<String> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        status.button?.image = NSImage(systemSymbolName: "rectangle.grid.2x2", accessibilityDescription: "Mac Widget Agent")
+        let menu = NSMenu()
+        menu.addItem(menuError)
+        menuError.isHidden = true
+        for (title, action) in [("Open Widgets Folder", #selector(openFolder)), ("Refresh All", #selector(refreshAll)),
+                                ("Hide Widgets", #selector(toggle(_:))), ("Arrange Widgets", #selector(arrange))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Mac Widget Agent", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        status.menu = menu
+        do { try Config.prepare() } catch { showError("Cannot prepare Widgets folder") }
+        reload()
+        let clock = Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                self.reload()
+            }
+        }
+        timer = clock
+        RunLoop.main.add(clock, forMode: .common)
+    }
+
+    private func showError(_ message: String) {
+        menuError.title = message
+        menuError.isHidden = message.isEmpty
+        status.button?.appearsDisabled = !message.isEmpty
+        status.button?.toolTip = message.isEmpty ? "Mac Widget Agent" : message
+    }
+
+    private func reload() {
+        guard !scanning, !quitting else { return }
+        scanning = true
+        Task {
+            let definitions = await Task.detached(priority: .utility) { Definitions.load() }.value
+            scanning = false
+            guard !quitting else { return }
+            let elapsed = started.duration(to: .now).components
+            let tick = Int(elapsed.seconds) + (elapsed.attoseconds >= 500_000_000_000_000_000 ? 1 : 0)
+            let active = Set(definitions.widgets.map(\.id))
+            for id in Set(panels.keys).subtracting(active) { _ = remove(id) }
+            for w in definitions.widgets {
+                if panels[w.id]?.1.widget != w {
+                    let origin = remove(w.id)
+                    create(w, origin: origin)
+                }
+                if let monitor = panels[w.id]?.1, monitor.nextTick <= tick || requested.contains(w.id) {
+                    refresh(monitor, tick: tick)
+                }
+            }
+            requested.formIntersection(active)
+            showError(definitions.error)
+        }
+    }
+
+    private func remove(_ id: String) -> NSPoint? {
+        guard let panel = panels.removeValue(forKey: id)?.0 else { return nil }
+        panel.setFrameAutosaveName("")
+        panel.orderOut(nil)
+        return NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+    }
+
+    private func refresh(_ monitor: Monitor, tick: Int) {
+        let id = monitor.widget.id
+        guard pending.insert(id).inserted else { return }
+        requested.remove(id)
+        monitor.nextTick = tick + monitor.widget.interval
+        Task {
+            await monitor.refresh()
+            pending.remove(id)
+            if quitting && pending.isEmpty { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quitting = true
+        timer?.invalidate()
+        guard !pending.isEmpty else { return .terminateNow }
+        Runner.cancelAll()
+        return .terminateLater
+    }
+
+    private func position(_ window: NSPanel, avoiding occupied: [NSRect]) {
+        guard let frame = NSScreen.main?.visibleFrame.insetBy(dx: 18, dy: 18) else { return }
+        let size = window.frame.size
+        var right = frame.maxX
+        var top = frame.maxY
+        while right - size.width >= frame.minX {
+            let candidate = NSRect(x: right - size.width, y: top - size.height, width: size.width, height: size.height)
+            if candidate.minY < frame.minY {
+                let column = occupied.filter { $0.maxX > candidate.minX && $0.minX < right }
+                guard let left = column.map(\.minX).min() else { break }
+                right = left - 14
+                top = frame.maxY
+            } else if let hit = occupied.first(where: { $0.insetBy(dx: -13, dy: -13).intersects(candidate) }) {
+                top = hit.minY - 14
+            } else {
+                window.setFrameOrigin(candidate.origin)
+                return
+            }
+        }
+        let steps = max(1, Int((frame.height - 44) / 44))
+        let offset = CGFloat(occupied.count % steps)
+        let left = max(frame.minX, frame.maxX - size.width - offset * 24)
+        window.setFrameTopLeftPoint(NSPoint(x: left, y: frame.maxY - offset * 44))
+    }
+
+    private func create(_ w: Widget, origin: NSPoint?) {
+        let monitor = Monitor(w)
+        let size = NSSize(width: w.width ?? 265, height: w.height ?? (w.layout == .list ? 210 : 133))
+        let panel = DesktopPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+        panel.title = w.title
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in self?.requested.insert(w.id); self?.reload() })
+        position(panel, avoiding: panels.values.map { $0.0.frame })
+        let key = "Widget-" + w.id
+        if let origin { panel.setFrameTopLeftPoint(origin) }
+        else { _ = panel.setFrameUsingName(key) }
+        let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        panel.setContentSize(size)
+        panel.setFrameTopLeftPoint(anchor)
+        let heading = NSRect(x: panel.frame.minX, y: panel.frame.maxY - 40, width: size.width, height: 40)
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(heading).width > 100 && $0.visibleFrame.intersection(heading).height >= 30 }) {
+            position(panel, avoiding: panels.values.map { $0.0.frame })
+        }
+        if !panel.setFrameAutosaveName(key) { panel.saveFrame(usingName: key) }
+        panels[w.id] = (panel, monitor)
+        if visible { panel.orderFrontRegardless() }
+    }
+
+    @objc private func openFolder() { NSWorkspace.shared.open(Config.folder) }
+    @objc private func refreshAll() { requested.formUnion(panels.keys); reload() }
+    @objc private func toggle(_ sender: NSMenuItem) {
+        visible.toggle()
+        sender.title = visible ? "Hide Widgets" : "Show Widgets"
+        for (panel, _) in panels.values { if visible { panel.orderFrontRegardless() } else { panel.orderOut(nil) } }
+    }
+    @objc private func arrange() {
+        var occupied: [NSRect] = []
+        for key in panels.keys.sorted() {
+            if let panel = panels[key]?.0 {
+                position(panel, avoiding: occupied)
+                occupied.append(panel.frame)
+            }
+        }
+    }
+}
+
+@main
+enum App {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let desktop = Desktop()
+        app.delegate = desktop
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(desktop) { app.run() }
+    }
+}

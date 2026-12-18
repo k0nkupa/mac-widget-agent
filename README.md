@@ -1,0 +1,51 @@
+# Mac Widget Agent
+
+Turn the output of a command into a small, movable macOS desktop widget. Each widget has a JSON file and its own refresh interval. Change the file while the app is running and the panel updates automatically.
+
+The app uses SwiftUI and AppKit. It runs locally without a server, an AI subscription, or a developer account. Commands you choose can still contact external services.
+
+## Build and open
+
+You need an Apple silicon Mac running macOS 26 or later, with Xcode 26 or later and its command-line tools selected. From the repository root, run
+
+```sh
+./build.sh
+open dist
+```
+
+Unzip **Mac Widget Agent.zip**, drag the app into Applications, and open it. The build uses a local ad hoc signature. The first launch creates a clock and a disk usage panel if the widgets folder does not exist yet.
+
+Look for the four-square icon in the menu bar. Use it to open the widgets folder, refresh, hide, arrange, or quit. Drag a panel by its title. Normal windows sit above the panels.
+
+## Add a widget
+
+**Only use commands you trust.** Widget definitions can run programs with your account's permissions. The app does not sandbox commands or enforce read-only behavior. Keep credentials and sensitive output out of definitions, screenshots, and Git.
+
+Choose **Open Widgets Folder** and save this as `platform.json` using a plain-text editor.
+
+```json
+{
+  "id": "platform",
+  "title": "Processor architecture",
+  "source": {
+    "executable": "/usr/bin/uname",
+    "arguments": ["-m"]
+  },
+  "format": "text",
+  "field": "",
+  "layout": "metric",
+  "interval": 3600,
+  "enabled": true
+}
+```
+
+The new panel should show `arm64`. Edit the title and save to see live reload. Set `enabled` to `false` to stop refreshing and hide the panel. Remove the file to remove the widget.
+
+You can also ask a local coding assistant to create the file. For example, “Show the last three commit subjects from this checkout in a list. Refresh every five minutes.” Review the command before enabling it.
+
+## Reference
+
+- [Developer guide](developer-guide.md) covers configuration, building, and verification.
+- [Project context](context.md) explains the design and its limits.
+- [Glossary](glossary.md) defines the terms used in configuration.
+- [Agent instructions](AGENTS.md) describe safe local editing and contribution practices.

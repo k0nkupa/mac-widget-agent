@@ -17,6 +17,16 @@ Unzip **Mac Widget Agent.zip**, drag the app into Applications, and open it. The
 
 Look for the four-square icon in the menu bar. Use it to open the widgets folder, refresh, hide, arrange, or quit. Drag a panel by its title. Normal windows sit above the panels.
 
+## Choose which widgets appear
+
+Open **Widgets** from the menu bar. Click a title to show or hide that widget. To keep just two, choose **Hide All**, then check the two you want. **Show All** selects every enabled widget.
+
+The app remembers your selection by widget ID across restarts. Unchecked widgets stop refreshing, even during **Refresh All**. Your JSON files stay unchanged. Widgets with `"enabled": false` stay out of the menu.
+
+Unchecking a widget clears its last result. If the widget is paused or set to **Manual Only**, choose **Refresh Now** after showing it again.
+
+Use **Hide Widgets** to clear the desktop temporarily. **Show Widgets** brings back your selection. Refreshes continue during this temporary hide.
+
 ## Control refreshes
 
 Right-click a live widget to change its schedule. The checkmark under **Refresh Interval** shows the current choice.

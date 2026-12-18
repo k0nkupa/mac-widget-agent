@@ -14,6 +14,10 @@ codesign --verify --strict --verbose "$work/Mac Widget Agent.app"
 
 Quit any running copy before launching a new build. All builds under the same user read the same definitions. Use a separate macOS user for isolated testing if the current account has private widgets.
 
+## Check widget visibility
+
+With the sample widgets, move the clock and choose **Widgets** > **Hide All**. Select the clock again. Check its position and confirm that only the clock updates. Restart the app and verify the same selection. Try **Hide Widgets** and **Show Widgets** to restore just the clock. Choose **Widgets** > **Show All** to bring back both panels. Confirm that the JSON files did not change.
+
 ## Configuration
 
 Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget Agent/Widgets/`. Each definition must be a regular, non-symlink JSON file at most 64 KiB. Use the [README example](README.md#add-a-widget) as a starting point.

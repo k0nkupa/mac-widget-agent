@@ -3,10 +3,20 @@ import AppKit
 
 @MainActor
 final class Desktop: NSObject, NSApplicationDelegate {
+    private struct WidgetMenuEntry: Equatable {
+        let id: String
+        let title: String
+    }
+
+    private static let hiddenWidgetsKey = "hiddenWidgetIDs"
     private var status: NSStatusItem!
     private var panels: [String: (DesktopPanel, Monitor)] = [:]
     private var timer: Timer?
     private var menuError = NSMenuItem()
+    private let widgetsMenu = NSMenu()
+    private let visibilityItem = NSMenuItem(title: "Hide Widgets", action: #selector(toggleVisibility), keyEquivalent: "")
+    private var widgetMenuEntries: [WidgetMenuEntry]?
+    private var hiddenWidgets = Set(UserDefaults.standard.stringArray(forKey: Desktop.hiddenWidgetsKey) ?? [])
     private var visible = true
     private let started = ContinuousClock.now
     private var scanning = false
@@ -19,10 +29,15 @@ final class Desktop: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(menuError)
         menuError.isHidden = true
-        for (title, action) in [("Open Widgets Folder", #selector(openFolder)), ("Refresh All", #selector(refreshAll)),
-                                ("Hide Widgets", #selector(toggle(_:))), ("Arrange Widgets", #selector(arrange))] {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
-        }
+        menu.addItem(withTitle: "Open Widgets Folder", action: #selector(openFolder), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Refresh All", action: #selector(refreshAll), keyEquivalent: "").target = self
+        let widgetsItem = NSMenuItem(title: "Widgets", action: nil, keyEquivalent: "")
+        widgetsItem.submenu = widgetsMenu
+        menu.addItem(widgetsItem)
+        updateWidgetMenu([])
+        visibilityItem.target = self
+        menu.addItem(visibilityItem)
+        menu.addItem(withTitle: "Arrange Widgets", action: #selector(arrange), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Mac Widget Agent", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
@@ -53,9 +68,11 @@ final class Desktop: NSObject, NSApplicationDelegate {
             guard !quitting else { return }
             let elapsed = started.duration(to: .now).components
             let tick = Int(elapsed.seconds) + (elapsed.attoseconds >= 500_000_000_000_000_000 ? 1 : 0)
-            let active = Set(definitions.widgets.map(\.id))
+            updateWidgetMenu(definitions.widgets)
+            let widgets = definitions.widgets.filter { !hiddenWidgets.contains($0.id) }
+            let active = Set(widgets.map(\.id))
             for id in Set(panels.keys).subtracting(active) { _ = remove(id) }
-            for w in definitions.widgets {
+            for w in widgets {
                 if panels[w.id]?.1.widget != w {
                     let monitor: Monitor
                     if let current = panels[w.id]?.1, current.updatePresentation(w) {
@@ -72,6 +89,50 @@ final class Desktop: NSObject, NSApplicationDelegate {
             }
             showError(definitions.error)
         }
+    }
+
+    private func updateWidgetMenu(_ widgets: [Widget]) {
+        let entries = widgets.map { WidgetMenuEntry(id: $0.id, title: $0.title) }
+        guard widgetMenuEntries != entries else { return }
+        widgetMenuEntries = entries
+        widgetsMenu.removeAllItems()
+        if entries.isEmpty {
+            widgetsMenu.addItem(withTitle: "No Enabled Widgets", action: nil, keyEquivalent: "")
+            return
+        }
+        widgetsMenu.addItem(withTitle: "Show All", action: #selector(showAllWidgets), keyEquivalent: "").target = self
+        widgetsMenu.addItem(withTitle: "Hide All", action: #selector(hideAllWidgets), keyEquivalent: "").target = self
+        widgetsMenu.addItem(.separator())
+        let titles = Dictionary(grouping: entries, by: \.title)
+        let sorted = entries.sorted {
+            let order = $0.title.localizedStandardCompare($1.title)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        for entry in sorted {
+            let title = (titles[entry.title]?.count ?? 0) > 1 ? "\(entry.title) (\(entry.id))" : entry.title
+            let item = widgetsMenu.addItem(withTitle: title, action: #selector(toggleWidget(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.id
+            item.state = hiddenWidgets.contains(entry.id) ? .off : .on
+        }
+    }
+
+    private func setWidgetVisibility(_ show: Bool, for ids: [String]) {
+        let updated = show ? hiddenWidgets.subtracting(ids) : hiddenWidgets.union(ids)
+        if updated != hiddenWidgets {
+            hiddenWidgets = updated
+            UserDefaults.standard.set(hiddenWidgets.sorted(), forKey: Self.hiddenWidgetsKey)
+            for item in widgetsMenu.items {
+                if let id = item.representedObject as? String {
+                    item.state = hiddenWidgets.contains(id) ? .off : .on
+                }
+            }
+            if !show {
+                for id in ids { _ = remove(id) }
+            }
+            reload()
+        }
+        if show { setVisible(true) }
     }
 
     private func remove(_ id: String, keeping retained: Monitor? = nil) -> NSPoint? {
@@ -174,10 +235,22 @@ final class Desktop: NSObject, NSApplicationDelegate {
         for (_, monitor) in panels.values where !monitor.schedule.paused { monitor.bulkRequested = true }
         reload()
     }
-    @objc private func toggle(_ sender: NSMenuItem) {
-        visible.toggle()
-        sender.title = visible ? "Hide Widgets" : "Show Widgets"
+    private func setVisible(_ show: Bool) {
+        guard visible != show else { return }
+        visible = show
+        visibilityItem.title = visible ? "Hide Widgets" : "Show Widgets"
         for (panel, _) in panels.values { if visible { panel.orderFrontRegardless() } else { panel.orderOut(nil) } }
+    }
+    @objc private func toggleVisibility() { setVisible(!visible) }
+    @objc private func toggleWidget(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        setWidgetVisibility(hiddenWidgets.contains(id), for: [id])
+    }
+    @objc private func showAllWidgets() {
+        setWidgetVisibility(true, for: (widgetMenuEntries ?? []).map(\.id))
+    }
+    @objc private func hideAllWidgets() {
+        setWidgetVisibility(false, for: (widgetMenuEntries ?? []).map(\.id))
     }
     @objc private func arrange() {
         var occupied: [NSRect] = []

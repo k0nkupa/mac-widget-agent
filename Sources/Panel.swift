@@ -4,6 +4,7 @@ import AppKit
 @MainActor @Observable
 final class Monitor {
     let widget: Widget
+    let runner = Runner()
     var rows: [String] = []
     var issue: Issue?
     var updated: Date?
@@ -18,8 +19,8 @@ final class Monitor {
         defer { busy = false }
         do {
             let result: [String] = try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .utility).async { [widget] in
-                    continuation.resume(with: Result { try widget.map(Runner.run(widget.source)) })
+                DispatchQueue.global(qos: .utility).async { [widget, runner] in
+                    continuation.resume(with: Result { try widget.map(runner.run(widget.source)) })
                 }
             }
             rows = result

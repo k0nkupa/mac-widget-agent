@@ -71,7 +71,9 @@ final class Desktop: NSObject, NSApplicationDelegate {
     }
 
     private func remove(_ id: String) -> NSPoint? {
-        guard let panel = panels.removeValue(forKey: id)?.0 else { return nil }
+        guard let (panel, monitor) = panels.removeValue(forKey: id) else { return nil }
+        monitor.runner.cancel()
+        requested.remove(id)
         panel.setFrameAutosaveName("")
         panel.orderOut(nil)
         return NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
@@ -93,7 +95,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
         quitting = true
         timer?.invalidate()
         guard !pending.isEmpty else { return .terminateNow }
-        Runner.cancelAll()
+        for (_, monitor) in panels.values { monitor.runner.cancel() }
         return .terminateLater
     }
 
@@ -139,8 +141,8 @@ final class Desktop: NSObject, NSApplicationDelegate {
         panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in self?.requested.insert(w.id); self?.reload() })
         position(panel, avoiding: panels.values.map { $0.0.frame })
         let key = "Widget-" + w.id
+        if !panel.setFrameAutosaveName(key) { _ = panel.setFrameUsingName(key) }
         if let origin { panel.setFrameTopLeftPoint(origin) }
-        else { _ = panel.setFrameUsingName(key) }
         let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
         panel.setContentSize(size)
         panel.setFrameTopLeftPoint(anchor)
@@ -148,7 +150,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
         if !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(heading).width > 100 && $0.visibleFrame.intersection(heading).height >= 30 }) {
             position(panel, avoiding: panels.values.map { $0.0.frame })
         }
-        if !panel.setFrameAutosaveName(key) { panel.saveFrame(usingName: key) }
+        panel.saveFrame(usingName: key)
         panels[w.id] = (panel, monitor)
         if visible { panel.orderFrontRegardless() }
     }

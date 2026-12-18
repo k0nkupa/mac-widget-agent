@@ -1,12 +1,12 @@
 import Foundation
 import Synchronization
 
-enum Runner {
-    private static let stopping = Mutex(false)
+final class Runner: Sendable {
+    private let stopping = Mutex(false)
 
-    static func cancelAll() { stopping.withLock { $0 = true } }
+    func cancel() { stopping.withLock { $0 = true } }
 
-    static func run(_ source: Source) throws -> Data {
+    func run(_ source: Source) throws -> Data {
         let deadline = ContinuousClock.now + .seconds(5)
         let task = Process()
         task.executableURL = URL(filePath: source.executable)

@@ -3,7 +3,7 @@ import AppKit
 
 @MainActor @Observable
 final class Monitor {
-    let widget: Widget
+    private(set) var widget: Widget
     private(set) var runner = Runner()
     private(set) var schedule = RefreshSchedule()
     var requested = false
@@ -35,14 +35,13 @@ final class Monitor {
         self.schedule = schedule
     }
 
-    func preserveResult(from prior: Monitor) {
-        guard widget.source == prior.widget.source, widget.format == prior.widget.format,
-              widget.field == prior.widget.field, widget.layout == prior.widget.layout,
-              widget.formatting == prior.widget.formatting else { return }
-        rows = prior.rows
-        updated = prior.updated
-        lastOutput = prior.lastOutput
-        issue = prior.issue
+    func updatePresentation(_ replacement: Widget) -> Bool {
+        guard widget.id == replacement.id, widget.source == replacement.source,
+              widget.format == replacement.format, widget.field == replacement.field,
+              widget.layout == replacement.layout, widget.formatting == replacement.formatting
+        else { return false }
+        widget = replacement
+        return true
     }
 
     func retire() {

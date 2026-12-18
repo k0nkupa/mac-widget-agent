@@ -57,9 +57,14 @@ final class Desktop: NSObject, NSApplicationDelegate {
             for id in Set(panels.keys).subtracting(active) { _ = remove(id) }
             for w in definitions.widgets {
                 if panels[w.id]?.1.widget != w {
-                    let prior = panels[w.id]?.1
-                    let origin = remove(w.id)
-                    create(w, origin: origin, prior: prior)
+                    let monitor: Monitor
+                    if let current = panels[w.id]?.1, current.updatePresentation(w) {
+                        monitor = current
+                    } else {
+                        monitor = Monitor(w, schedule: .load(w.id))
+                    }
+                    let origin = remove(w.id, keeping: monitor)
+                    create(monitor, origin: origin)
                 }
                 if let monitor = panels[w.id]?.1, monitor.due(at: tick) {
                     refresh(monitor, tick: tick)
@@ -69,9 +74,9 @@ final class Desktop: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func remove(_ id: String) -> NSPoint? {
+    private func remove(_ id: String, keeping retained: Monitor? = nil) -> NSPoint? {
         guard let (panel, monitor) = panels.removeValue(forKey: id) else { return nil }
-        monitor.retire()
+        if monitor !== retained { monitor.retire() }
         panel.setFrameAutosaveName("")
         panel.orderOut(nil)
         return NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
@@ -130,9 +135,8 @@ final class Desktop: NSObject, NSApplicationDelegate {
         return NSPoint(x: x, y: y + height)
     }
 
-    private func create(_ w: Widget, origin: NSPoint?, prior: Monitor? = nil) {
-        let monitor = Monitor(w, schedule: .load(w.id))
-        if let prior { monitor.preserveResult(from: prior) }
+    private func create(_ monitor: Monitor, origin: NSPoint?) {
+        let w = monitor.widget
         let size = w.size
         let panel = DesktopPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)

@@ -17,6 +17,17 @@ Unzip **Mac Widget Agent.zip**, drag the app into Applications, and open it. The
 
 Look for the four-square icon in the menu bar. Use it to open the widgets folder, refresh, hide, arrange, or quit. Drag a panel by its title. Normal windows sit above the panels.
 
+## Control refreshes
+
+Right-click a live widget to change its schedule. The checkmark under **Refresh Interval** shows the current choice.
+
+- Pick a preset or **Custom…** for a whole number of seconds, minutes, or hours between one second and 24 hours.
+- Choose **Manual Only** to update only on **Refresh Now** or **Refresh All**.
+- **Pause Refresh** keeps the current result visible and skips automatic refreshes and **Refresh All**. **Refresh Now** still works once. Changing the interval while paused keeps the widget paused until **Resume Refresh**.
+- **Use Definition** follows the JSON interval again.
+
+These choices are saved locally by widget ID. They survive restarts without changing the JSON file. Results stay in memory, so paused or manual widgets show **Refresh Now** after relaunch until you request data.
+
 ## Add a widget
 
 **Only use commands you trust.** Widget definitions can run programs with your account's permissions. The app does not sandbox commands or enforce read-only behavior. Keep credentials and sensitive output out of definitions, screenshots, and Git.

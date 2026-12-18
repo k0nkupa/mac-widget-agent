@@ -28,7 +28,7 @@ Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget A
 | `format` | `text` for UTF-8 output or `json` for a JSON document. |
 | `field` | String selecting values. See examples below. |
 | `layout` | `metric`, `progress`, `status`, `list`, or `text`. |
-| `interval` | Integer from 1 through 86400 seconds. Choose a frequency suitable for the command and any API limits. |
+| `interval` | Default interval from 1 through 86400 whole seconds. Choose a frequency suitable for the command and any API limits. |
 | `enabled` | Boolean. False hides the panel and stops new runs. |
 | `symbol` | Optional SF Symbol name. |
 | `width`, `height` | Optional integer dimensions in points. Width 220–900, height 130–800. Defaults are 265 by 133, or 265 by 210 for a list. |
@@ -47,6 +47,12 @@ Use **Open Widgets Folder** or go to `~/Library/Application Support/Mac Widget A
 | [Model.swift](Sources/Model.swift) | Example definitions, file validation, and mapping. |
 | [Runner.swift](Sources/Runner.swift) | Child processes, output bounds, and cancellation. |
 | [Panel.swift](Sources/Panel.swift) | Refresh state and SwiftUI layouts. |
+
+## Refresh scheduling
+
+[Refresh.swift](Sources/Refresh.swift) defines the right-click menu and stores local choices in UserDefaults under `refresh.<id>`. A preset or custom choice overrides the file interval. **Use Definition** clears the override. Reusing an ID also reuses any saved preferences for it. Pause is independent of interval selection. Resuming an automatic widget requests fresh data on the next scheduler tick. Manual widgets wait for a request. Disabled definitions have no panel or scheduler activity.
+
+To check a change, try a three-second custom interval on a disposable clock. Pause it and confirm **Refresh All** leaves it unchanged. Try **Refresh Now**, then resume. Select **Manual Only**, restart and verify the command waits for a request. Restore **Use Definition** and check that the file was unchanged.
 
 ## Verification and troubleshooting
 

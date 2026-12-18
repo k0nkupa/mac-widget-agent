@@ -10,7 +10,6 @@ final class Desktop: NSObject, NSApplicationDelegate {
     private var visible = true
     private let started = ContinuousClock.now
     private var scanning = false
-    private var requested = Set<String>()
     private var quitting = false
     private var pending: Set<String> = []
 
@@ -61,19 +60,18 @@ final class Desktop: NSObject, NSApplicationDelegate {
                     let origin = remove(w.id)
                     create(w, origin: origin)
                 }
-                if let monitor = panels[w.id]?.1, monitor.nextTick <= tick || requested.contains(w.id) {
+                if let monitor = panels[w.id]?.1,
+                   monitor.requested || (monitor.schedule.automatic && monitor.nextTick <= tick) {
                     refresh(monitor, tick: tick)
                 }
             }
-            requested.formIntersection(active)
             showError(definitions.error)
         }
     }
 
     private func remove(_ id: String) -> NSPoint? {
         guard let (panel, monitor) = panels.removeValue(forKey: id) else { return nil }
-        monitor.runner.cancel()
-        requested.remove(id)
+        monitor.retire()
         panel.setFrameAutosaveName("")
         panel.orderOut(nil)
         return NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
@@ -82,10 +80,11 @@ final class Desktop: NSObject, NSApplicationDelegate {
     private func refresh(_ monitor: Monitor, tick: Int) {
         let id = monitor.widget.id
         guard pending.insert(id).inserted else { return }
-        requested.remove(id)
-        monitor.nextTick = tick + monitor.widget.interval
+        monitor.requested = false
+        monitor.nextTick = tick + monitor.interval
+        let runner = monitor.runner
         Task {
-            await monitor.refresh()
+            await monitor.refresh(using: runner)
             pending.remove(id)
             if quitting && pending.isEmpty { NSApp.reply(toApplicationShouldTerminate: true) }
         }
@@ -134,7 +133,7 @@ final class Desktop: NSObject, NSApplicationDelegate {
     }
 
     private func create(_ w: Widget, origin: NSPoint?) {
-        let monitor = Monitor(w)
+        let monitor = Monitor(w, schedule: .load(w.id))
         let size = w.size
         let panel = DesktopPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
@@ -147,7 +146,10 @@ final class Desktop: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in self?.requested.insert(w.id); self?.reload() })
+        panel.contentView = NSHostingView(rootView: Card(monitor: monitor) { [weak self] in
+            monitor.requested = true
+            self?.reload()
+        })
         position(panel, avoiding: panels.values.map { $0.0.frame })
         let key = "Widget-" + w.id
         let preferred = origin ?? savedAnchor(key)
@@ -165,7 +167,10 @@ final class Desktop: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openFolder() { NSWorkspace.shared.open(Config.folder) }
-    @objc private func refreshAll() { requested.formUnion(panels.keys); reload() }
+    @objc private func refreshAll() {
+        for (_, monitor) in panels.values where !monitor.schedule.paused { monitor.requested = true }
+        reload()
+    }
     @objc private func toggle(_ sender: NSMenuItem) {
         visible.toggle()
         sender.title = visible ? "Hide Widgets" : "Show Widgets"

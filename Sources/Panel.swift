@@ -4,7 +4,11 @@ import AppKit
 @MainActor @Observable
 final class Monitor {
     let widget: Widget
-    let runner = Runner()
+    private(set) var runner = Runner()
+    private(set) var schedule = RefreshSchedule()
+    var requested = false
+    private var retired = false
+    var interval: Int { schedule.seconds ?? widget.interval }
     var rows: [Row] = []
     var lastOutput: Data?
     var issue: Issue?
@@ -12,26 +16,67 @@ final class Monitor {
     var busy = false
     var nextTick = 0
 
-    init(_ widget: Widget) { self.widget = widget }
+    init(_ widget: Widget, schedule: RefreshSchedule = RefreshSchedule()) {
+        self.widget = widget
+        self.schedule = schedule
+    }
 
-    func refresh() async {
-        guard !busy else { return }
+    func retire() {
+        retired = true
+        runner.cancel()
+    }
+
+    func setInterval(_ seconds: Int?) {
+        apply(RefreshSchedule(seconds: seconds, paused: schedule.paused))
+    }
+
+    func useManual() {
+        apply(RefreshSchedule(seconds: schedule.seconds, manual: true, paused: schedule.paused))
+    }
+
+    func togglePause() {
+        var value = schedule
+        value.paused.toggle()
+        apply(value)
+    }
+
+    private func apply(_ value: RefreshSchedule) {
+        guard !retired, schedule != value else { return }
+        let wasAutomatic = schedule.automatic
+        let previous = interval
+        schedule = value
+        schedule.save(widget.id)
+        if !value.automatic {
+            requested = false
+            runner.cancel()
+            runner = Runner()
+        } else if wasAutomatic {
+            nextTick = nextTick - previous + interval
+        } else {
+            nextTick = 0
+        }
+    }
+
+    func refresh(using current: Runner) async {
+        guard !retired, current === runner, !busy else { return }
         busy = true
         defer { busy = false }
         do {
             let result: ([Row], Data) = try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .utility).async { [widget, runner] in
+                DispatchQueue.global(qos: .utility).async { [widget] in
                     continuation.resume(with: Result {
-                        let data = try runner.run(widget.source)
+                        let data = try current.run(widget.source)
                         return (try widget.map(data), data)
                     })
                 }
             }
+            guard !retired, current === runner else { return }
             rows = result.0
             lastOutput = result.1
             updated = .now
             issue = nil
         } catch {
+            guard !retired, current === runner else { return }
             issue = error as? Issue ?? .mapping
         }
     }
@@ -56,11 +101,17 @@ struct Card: View {
                 Image(systemName: widget.symbol ?? "chart.bar.fill").foregroundStyle(tint)
                 Text(widget.title).font(.headline).lineLimit(1)
                 Spacer()
+                if refresh != nil && !monitor.schedule.automatic {
+                    Image(systemName: monitor.schedule.paused ? "pause.circle.fill" : "hand.tap")
+                        .foregroundStyle(tint)
+                        .help(monitor.schedule.paused ? "Refresh paused" : "Manual only")
+                        .accessibilityLabel(monitor.schedule.paused ? "Refresh paused" : "Manual only")
+                }
                 if hovering, let refresh {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         refresh()
                     }.labelStyle(.iconOnly).buttonStyle(.glass).disabled(monitor.busy).help("Refresh now")
-                } else if let updated = monitor.updated, widget.interval > 2 {
+                } else if let updated = monitor.updated, monitor.interval > 2 {
                     Text(updated.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                 }
             }.frame(height: 26)
@@ -68,6 +119,8 @@ struct Card: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else if monitor.updated != nil {
                 Text("No items").foregroundStyle(.secondary).frame(maxHeight: .infinity)
+            } else if monitor.issue == nil && !monitor.schedule.automatic && !monitor.busy {
+                Button("Refresh Now") { refresh?() }.frame(maxHeight: .infinity)
             } else if monitor.issue == nil {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity)
             }
@@ -84,7 +137,9 @@ struct Card: View {
         .onHover { hovering = $0 }
         .contextMenu {
             if let refresh {
-                Button("Refresh now") { refresh() }
+                Button("Refresh Now") { refresh() }
+                RefreshControls(monitor: monitor)
+                Divider()
                 Button("Preview with Draft…") {
                     if let data = monitor.lastOutput { Preview.chooseDraft(data, updated: monitor.updated) }
                 }.disabled(monitor.lastOutput == nil)

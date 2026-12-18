@@ -45,6 +45,12 @@ final class Monitor {
               widget.formatting?.dateField == replacement.formatting?.dateField,
               widget.formatting?.separator == replacement.formatting?.separator
         else { return false }
+        if widget.format == .json, widget.layout == .list || widget.layout == .status,
+           (widget.formatting == nil) != (replacement.formatting == nil) {
+            guard !busy, issue != .mapping, let data = lastOutput,
+                  let remapped = try? replacement.map(data) else { return false }
+            rows = remapped
+        }
         widget = replacement
         return true
     }
